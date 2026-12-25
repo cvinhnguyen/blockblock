@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#23B9A8">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>BlockBlock</title>
+<style>
+:root {
+  --deep: #062C3D;
+  --rim: inset 0 0 0 1.5px rgb(255 255 255 / .13), inset 0 2px 0 rgb(255 255 255 / .14);
+  --gold: #FFCB05;
+  --ink: #2B0F45;
+  --white: #FFFFFF;
+  --heat: 0;
+  --top: max(12px, env(safe-area-inset-top));
+  --bottom: max(14px, env(safe-area-inset-bottom));
+  --rest: 380px; /* everything on screen except the board and safe areas */
+  /* One board cell, in whole pixels */
+  --u: round(down, min((100vw - 30px) / 8, (100dvh - var(--rest) - var(--top) - var(--bottom)) / 8, 58px), 1px);
+  --w: max(var(--u) * 8, min(100vw - 30px, 360px)); /* the rows around the board stay wide when the board is small */
+}
+* { box-sizing: border-box; margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  --glass: color-mix(in srgb, var(--deep) 76%, transparent); /* here, because --deep changes on body */
+  background: #0B1230;
+  color: var(--white);
+  font: 700 16px/1.25 ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  touch-action: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#scene, #nextScene { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: -2; }
+#nextScene { z-index: -1; clip-path: circle(0); }
+#motes { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+#motes i { position: absolute; left: var(--x); opacity: 0; animation: rise var(--d) var(--w) linear infinite; }
+@keyframes rise { 0% { transform: translate(0, 102dvh); opacity: 0; } 12%, 80% { opacity: 1; } 100% { transform: translate(34px, -6dvh); opacity: 0; } }
+@keyframes fall { 0% { transform: translate(0, -4dvh); opacity: 0; } 8%, 90% { opacity: 1; } 100% { transform: translate(-60px, 102dvh); opacity: 0; } }
+@keyframes twinkle { 0%, 100% { opacity: 0; scale: .3; } 50% { opacity: 1; scale: 1; } }
+#motes:not([class]) i, #motes[class=""] i { animation: none; }
+.bubble i { width: var(--z); height: var(--z); border-radius: 50%; border: 1.5px solid rgb(255 255 255 / .6); background: rgb(255 255 255 / .14); }
+.ember i { width: calc(var(--z) * .8); height: var(--z); border-radius: 40%; background: #FFC45A; box-shadow: 0 0 14px 5px rgb(255 150 50 / .55); }
+.pixel i { width: calc(var(--z) * .5); height: calc(var(--z) * .5); background: var(--mote); box-shadow: 0 0 10px 2px var(--mote); }
+.petal i { width: var(--z); height: calc(var(--z) * .72); border-radius: 80% 0 80% 20%; background: #FFD3E0; animation-name: fall; }
+.sprinkle i { width: 4px; height: calc(var(--z) * .95); border-radius: 3px; background: #FFFFFF; rotate: 35deg; animation-name: fall; }
+.sprinkle i:nth-child(3n) { background: #FFE03B; rotate: -50deg; }
+.sprinkle i:nth-child(3n + 1) { background: #7DF0FF; rotate: 80deg; }
+.snow i { width: calc(var(--z) * .55); height: calc(var(--z) * .55); border-radius: 50%; background: #FFFFFF; animation-name: fall; }
+.spark i { top: var(--y); width: var(--z); height: var(--z); background: #FFF6D6; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation-name: twinkle; }
+#cv { position: fixed; inset: 0; width: 100vw; height: 100dvh; pointer-events: none; z-index: 2; }
+main {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto auto auto auto minmax(110px, 1fr);
+  justify-items: center;
+  padding: var(--top) 0 var(--bottom);
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--white); outline-offset: 3px; }
+
+/* Top row: the perks of this run, buttons */
+header { width: var(--w); height: 44px; display: flex; align-items: center; gap: 6px; }
+#bestBox { grid-row: 2; justify-self: start; height: 31px; margin-top: 2px; padding: 0 11px 0 8px; border-radius: 12px; background: var(--glass); box-shadow: var(--rim); font-size: 15px; display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+#bestBox svg { width: 17px; height: 17px; fill: var(--gold); }
+/* Stickers sit side by side and slide over each other like a fan when there are many */
+#owned { flex: 1; min-width: 0; height: 40px; display: flex; }
+#owned:empty::before { /* room for the first three */
+  content: ""; width: 114px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='40' fill='none' stroke='white' stroke-opacity='.5' stroke-width='2' stroke-linecap='round' stroke-dasharray='4 5'%3E%3Crect x='3' y='5' width='30' height='30' rx='10' fill='black' fill-opacity='.18'/%3E%3C/svg%3E") left center repeat-x;
+}
+.own { position: relative; flex: 0 1 37px; min-width: 0; height: 40px; }
+.own:last-child { flex-shrink: 0; animation: stick .45s cubic-bezier(.3, 1.7, .5, 1); }
+.own canvas { position: absolute; left: 0; top: 0; width: 40px; height: 40px; }
+.own b { position: absolute; left: 1px; bottom: -1px; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 9px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--white); font-size: 12px; line-height: 17px; text-align: center; }
+@keyframes stick { from { scale: 2.2; opacity: 0; rotate: -25deg; } }
+.icon { flex: none; width: 44px; height: 44px; margin-left: -2px; display: grid; place-items: center; position: relative; }
+.icon::before { content: ""; position: absolute; inset: 3px; border-radius: 14px; background: var(--glass); box-shadow: var(--rim); }
+.icon svg { position: relative; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.icon:active { scale: .92; }
+#sound .off, #sound.muted .on { display: none; }
+#sound.muted .off { display: block; }
+
+#scoreBox { position: relative; width: var(--w); height: 110px; display: grid; grid-template-columns: 1fr auto 1fr; justify-items: center; align-content: start; }
+#scoreBox::before { /* warms up as the combo grows */
+  content: ""; position: absolute; left: 50%; top: 36px; width: 230px; height: 130px; translate: -50% -50%;
+  background: radial-gradient(closest-side, #FFE27A, rgb(255 140 60 / .55) 45%, transparent);
+  opacity: calc(var(--heat) * .95); scale: calc(.75 + var(--heat) * .5);
+  transition: opacity .4s, scale .4s;
+}
+#score { position: relative; grid-column: 1 / -1; font-size: 62px; font-weight: 900; line-height: 70px; letter-spacing: -.015em; paint-order: stroke fill; -webkit-text-stroke: 9px var(--deep); font-variant-numeric: tabular-nums; }
+#combo {
+  position: relative; grid-area: 2 / 2; display: flex; align-items: center; gap: 9px; height: 31px; margin-top: 2px; padding: 0 13px 1px 14px; border-radius: 16px;
+  background: linear-gradient(#FFE866, #FFB800); box-shadow: 0 3px 0 #A85F00, inset 0 2px 0 rgb(255 255 255 / .6); color: #5A2A00; font-weight: 900; white-space: nowrap;
+  opacity: 0; scale: .6; transition: opacity .15s, scale .3s cubic-bezier(.3, 1.7, .5, 1);
+}
+#combo.on { opacity: 1; scale: 1; }
+#combo.last { background: linear-gradient(#FF7A6B, #E0243F); box-shadow: 0 3px 0 #7D0A22, inset 0 2px 0 rgb(255 255 255 / .4); color: #FFFFFF; animation: last .45s infinite alternate ease-in-out; }
+@keyframes last { to { scale: 1.07; } }
+#pips { display: flex; gap: 4px; }
+#pips i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#pips i.off { opacity: .28; }
+
+/* The road to the next world. The question mark at its end is the world, and the perk, you do not know yet */
+#worldBar { position: relative; width: var(--w); height: 42px; margin-bottom: 14px; padding: 0 56px 1px 14px; border-radius: 16px; background: var(--glass); box-shadow: var(--rim); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 4px 8px; font-size: 14px; line-height: 17px; white-space: nowrap; }
+#worldName { font-weight: 900; overflow: hidden; text-overflow: ellipsis; }
+#worldNext { font-weight: 600; }
+#worldTrack { grid-column: 1 / -1; height: 9px; border-radius: 5px; background: rgb(0 0 0 / .38); overflow: hidden; }
+#worldFill { height: 100%; width: 0; border-radius: 5px; background: linear-gradient(#FFF6B8, #FFC61A 60%, #F09A00); transition: width .45s cubic-bezier(.3, 1.4, .5, 1); }
+#worldBar::after { content: "?"; position: absolute; right: -2px; top: 50%; width: 46px; height: 46px; translate: 0 -50%; rotate: 6deg; border-radius: 15px; border: 3px solid var(--white); background: radial-gradient(circle at 35% 25%, #D9A6FF, #8D42F5 60%, #5A1FC0); box-shadow: 0 3px 6px rgb(20 4 48 / .45); display: grid; place-items: center; font-size: 25px; font-weight: 900; }
+
+#board { position: relative; width: calc(var(--u) * 8); height: calc(var(--u) * 8); border-radius: calc(var(--u) * .3); }
+#board::after { /* gold ring while a shift is ready; only its opacity moves, which is cheap */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .3s;
+  box-shadow: 0 0 0 calc(var(--u) * .18 + 3px) var(--gold), 0 0 26px 14px rgb(255 203 5 / .55);
+}
+.ready #board::after { opacity: 1; animation: ready .65s ease-in-out infinite alternate; }
+@keyframes ready { from { opacity: 1; } to { opacity: .5; } }
+
+/* Shift meter, with the swap button at its side once that perk is owned */
+#tools { width: var(--w); margin: 17px 0 12px; display: flex; align-items: center; gap: 8px; }
+#meter { position: relative; flex: 1; height: 40px; }
+#track { height: 100%; border-radius: 20px; background: var(--glass); box-shadow: var(--rim); overflow: hidden; }
+#fill { height: 100%; width: 0; border-radius: 20px; background: linear-gradient(#C4FA74, #4FCB34 55%, #2A9E2E); box-shadow: inset 0 2px 0 rgb(255 255 255 / .55); transition: width .45s cubic-bezier(.3, 1.4, .5, 1); }
+.ready #fill { background: linear-gradient(#FFF6A8, #FFCB05 55%, #F5A300); }
+#shiftMark { position: absolute; left: 3px; top: 3px; width: 34px; height: 34px; border-radius: 50%; background: var(--white); display: grid; place-items: center; }
+#shiftMark svg { width: 21px; height: 21px; fill: none; stroke: #1C8A35; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.ready #shiftMark svg { stroke: #C25A00; animation: shove .65s ease-in-out infinite alternate; }
+@keyframes shove { from { translate: -2px; } to { translate: 3px; } }
+#status { position: absolute; inset: 0 14px 1px 42px; display: grid; place-items: center; text-align: center; text-wrap: balance; font-size: 14.500px; line-height: 1.2; paint-order: stroke fill; -webkit-text-stroke: 4px var(--deep); }
+.ready #status { color: #4A2100; -webkit-text-stroke: 0; font-weight: 900; }
+#reroll { flex: none; position: relative; width: 48px; height: 46px; border-radius: 16px; background: linear-gradient(#8FE0FF, #1C93FF 60%, #1068DA); box-shadow: 0 4px 0 #0B3A98, inset 0 2px 0 rgb(255 255 255 / .6); display: grid; place-items: center; margin: -4px 0; }
+#reroll svg { width: 30px; height: 30px; }
+#reroll:active { translate: 0 3px; box-shadow: 0 1px 0 #0B3A98, inset 0 2px 0 rgb(255 255 255 / .6); }
+#reroll:disabled { filter: grayscale(1); opacity: .45; }
+#reroll.needed { background: linear-gradient(#FFF08A, #FFC814 50%, #FFAE00); box-shadow: 0 4px 0 #A85F00, inset 0 2px 0 rgb(255 255 255 / .7), 0 0 0 4px #FFFFFF, 0 0 20px 10px rgb(255 203 5 / .7); animation: needed .45s ease-in-out infinite alternate; }
+@keyframes needed { from { rotate: -7deg; } to { scale: 1.17; rotate: 7deg; } }
+
+#hand { width: var(--w); height: 100%; max-height: 176px; align-self: center; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.slot { border-radius: 22px; background: var(--glass); box-shadow: var(--rim); cursor: grab; touch-action: none; min-width: 0; }
+.slot:disabled { cursor: default; opacity: .6; }
+.hasPocket #hand { grid-template-columns: repeat(3, 1fr) .82fr; gap: 7px; }
+.pocket { /* a sewn-on pocket that keeps one piece */
+  position: relative; align-self: center; height: min(100%, 136px); border-radius: 12px 12px 30px 30px; transition: scale .2s cubic-bezier(.3, 1.7, .5, 1);
+  background: linear-gradient(#2F66CE, #17388A); box-shadow: 0 0 0 2.5px #0C2566, inset 0 2px 0 rgb(255 255 255 / .35);
+}
+.pocket::before { content: ""; position: absolute; inset: 22px 6px 6px; border: 2px dashed #FFD766; border-top: 0; border-radius: 0 0 24px 24px; display: grid; place-content: end center; padding-bottom: 9px; white-space: pre; font-size: 13px; font-weight: 800; line-height: 1.2; }
+.pocket::after { content: ""; position: absolute; inset: 0 -3px auto; height: 18px; border-radius: 8px; background: linear-gradient(#6BA5FA, #2A5CC4); box-shadow: 0 0 0 2.5px #0C2566, inset 0 2px 0 rgb(255 255 255 / .4); }
+.pocket:disabled { opacity: 1; }
+.pocket:disabled::before { content: "Cất\Akhối"; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23FFD766' stroke-width='4.500' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 3v18M8 14l8 8 8-8M5 29h22'/%3E%3C/svg%3E") center 24%/30px no-repeat; }
+.pocket.over { scale: 1.1; box-shadow: 0 0 0 3.5px #FFFFFF, 0 0 22px 10px rgb(255 203 5 / .7), inset 0 2px 0 rgb(255 255 255 / .35); }
+
+.pop {
+  position: fixed; z-index: 3; translate: -50% -50%; text-align: center; pointer-events: none; white-space: nowrap;
+  font-weight: 900; line-height: 1.18; letter-spacing: -.01em;
+  animation: pop 1.1s both;
+}
+.pop > div { paint-order: stroke fill; -webkit-text-stroke: 7px var(--deep); }
+.pop .word { font-size: 42px; color: #FFE45C; rotate: -4deg; }
+.pop .combo { font-size: 34px; color: #7DF0FF; }
+.pop .fit { font-size: 32px; color: #FFFFFF; }
+.pop .buddy { display: block; width: 74px; height: 74px; margin: 0 auto -8px; animation: hop .42s 2 cubic-bezier(.3, 0, .4, 1); }
+@keyframes hop { 40% { transform: translateY(-16px) rotate(-7deg) scale(1.04, 1.1); } 85% { transform: translateY(0) scale(1.12, .88); } }
+.fly { position: fixed; z-index: 5; margin: -17px 0 0 -60px; width: 120px; text-align: center; pointer-events: none; font-size: 30px; font-weight: 900; line-height: 34px; color: #FFE45C; paint-order: stroke fill; -webkit-text-stroke: 6px var(--deep); }
+#hint { position: fixed; z-index: 6; width: 62px; height: 62px; margin: -6px 0 0 -14px; pointer-events: none; animation: guide 1.9s infinite cubic-bezier(.5, 0, .3, 1); filter: drop-shadow(0 5px 4px rgb(0 20 40 / .45)); }
+@keyframes guide { 0% { opacity: 0; transform: none; } 14% { opacity: 1; transform: scale(.88); } 62%, 78% { opacity: 1; transform: translateY(var(--dy)) scale(.88); } 100% { opacity: 0; transform: translateY(var(--dy)); } }
+@keyframes pop {
+  0% { opacity: 0; scale: .3; }
+  16% { opacity: 1; scale: 1.14; }
+  26% { scale: 1; }
+  72% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-34px); }
+}
+
+#banner { position: fixed; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; opacity: 0; padding: 0 24px; }
+#banner.show { animation: banner 2.3s both; }
+@keyframes banner { 0% { opacity: 0; scale: .5; } 12% { opacity: 1; scale: 1.06; } 18% { scale: 1; } 84% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 1.1; } }
+#banner p, #banner h2 { paint-order: stroke fill; -webkit-text-stroke: 8px var(--deep); }
+#banner::before { content: ""; position: absolute; left: 50%; top: 50%; width: 560px; height: 420px; translate: -50% -50%; z-index: -1;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--deep) 92%, transparent) 45%, transparent); }
+#bannerTitle { font-size: 44px; font-weight: 900; line-height: 1.2; letter-spacing: -.015em; }
+#bannerSub { font-size: 25px; font-weight: 900; color: #FFE45C; }
+#bannerTip { max-width: 290px; margin-top: 4px; font-size: 18px; line-height: 1.3; -webkit-text-stroke-width: 6px !important; }
+
+#album { margin: 0 0 22px; }
+#found { margin-bottom: 9px; font-size: 15px; }
+#stamps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; max-height: min(158px, 24dvh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; }
+#stamps > * { width: 100%; aspect-ratio: 1; border-radius: 11px; display: grid; place-items: center; background: rgb(255 255 255 / .1); color: rgb(255 255 255 / .55); font-size: 20px; font-weight: 800; }
+
+/* Start screen: the logo, a pile of the worlds found so far standing on the Play button */
+body:has(#home:not([hidden])) :is(main, #cv) { visibility: hidden; }
+#home { position: fixed; inset: 0; z-index: 7; padding: var(--top) 0 calc(var(--bottom) + 6px); display: flex; flex-direction: column; align-items: center; text-align: center; background: linear-gradient(transparent 55%, color-mix(in srgb, var(--deep) 80%, transparent) 92%); }
+#homeArt { flex: 1; min-height: 0; height: 0; width: min(100vw, 460px); animation: homeIn .6s cubic-bezier(.3, 1.4, .5, 1); }
+@keyframes homeIn { from { scale: .86; opacity: 0; } }
+#play { position: relative; width: min(100vw - 56px, 340px); height: 78px; font-size: 32px; animation: come 1.2s ease-in-out infinite alternate; }
+@keyframes come { to { scale: 1.035; } }
+#facts { margin-top: 24px; display: flex; gap: 8px; }
+#facts p { height: 38px; padding: 0 14px; border-radius: 14px; background: var(--glass); box-shadow: var(--rim); font-size: 16px; line-height: 37px; white-space: nowrap; }
+
+.big { background: linear-gradient(#FFF08A, #FFC814 45%, #FFAE00); color: #5A2A00; font-weight: 900; border-radius: 26px; box-shadow: 0 7px 0 #A85F00, 0 14px 20px rgb(10 4 40 / .35), inset 0 3px 0 rgb(255 255 255 / .75), inset 0 -4px 0 rgb(214 120 0 / .35); }
+.big:active { translate: 0 5px; box-shadow: 0 2px 0 #A85F00, 0 6px 10px rgb(10 4 40 / .35), inset 0 3px 0 rgb(255 255 255 / .75), inset 0 -4px 0 rgb(214 120 0 / .35); }
+
+/* Perk pick: the world goes dark, light turns, three cards drop in */
+#perks { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: var(--top) 0 var(--bottom); border: 0; border-radius: 0; overflow: clip; background: color-mix(in srgb, var(--deep) 88%, transparent); color: var(--white); }
+#perks[open] { display: grid; animation: fade .25s; }
+@keyframes fade { from { opacity: 0; } }
+#perks::backdrop { background: none; }
+#perks::before, #perks::after { content: ""; position: absolute; left: 50%; top: 38%; width: 1500px; height: 1500px; margin: -750px; z-index: -1; }
+#perks::before { background: repeating-conic-gradient(rgb(255 236 150 / .2) 0 9deg, transparent 9deg 18deg); border-radius: 50%; animation: turn 60s linear infinite; }
+#perks::after { background: radial-gradient(closest-side, rgb(255 226 120 / .5), transparent 34%, var(--deep) 62%); }
+@keyframes turn { to { rotate: 360deg; } }
+#perks h1 { position: relative; font-size: 38px; font-weight: 900; line-height: 1.2; letter-spacing: -.015em; paint-order: stroke fill; -webkit-text-stroke: 9px var(--deep); animation: titleIn .45s cubic-bezier(.3, 1.7, .5, 1); }
+@keyframes titleIn { from { scale: .4; } }
+#psub { position: relative; font-size: 17px; paint-order: stroke fill; -webkit-text-stroke: 6px var(--deep); }
+#draft { position: relative; width: min(100vw - 32px, 410px); margin: auto; }
+#pickHead { text-align: center; }
+#pbuddy { display: block; width: 112px; height: 112px; margin: 0 auto -15px; pointer-events: none; animation: hop .5s .75s 2 cubic-bezier(.3, 0, .4, 1); }
+#offers { position: relative; margin-top: 20px; display: grid; gap: 20px; }
+
+/* A perk card is a block too: thick front edge, light from above. Its colour says what the perk touches */
+.perk { --a: #FF8B84; --b: #F2314E; --c: #8A0A2C; /* special tiles */
+  position: relative; display: grid; grid-template-columns: 118px 1fr; grid-template-rows: 1fr auto auto 1fr; gap: 3px 0; height: 134px; padding: 0 20px 0 0; text-align: left; border-radius: 28px;
+  background: linear-gradient(var(--a), var(--b) 60%); box-shadow: 0 8px 0 var(--c), 0 18px 22px rgb(10 4 40 / .4), inset 0 3px 0 rgb(255 255 255 / .6), inset 0 -3px 0 rgb(0 0 0 / .12); color: var(--ink);
+  animation: deal .5s backwards cubic-bezier(.25, 1.35, .5, 1);
+}
+.perk:nth-child(2) { animation-delay: .11s; } .perk:nth-child(3) { animation-delay: .22s; }
+@keyframes deal { from { translate: 0 60dvh; rotate: 9deg; } }
+.perk:is([data-perk=quick], [data-perk=after]) { --a: #8CEB62; --b: #22A93F; --c: #07502A; } /* Shift */
+.perk:is([data-perk=nimble], [data-perk=reroll], [data-perk=pocket]) { --a: #74D3FF; --b: #1C82F5; --c: #0B3590; } /* your pieces */
+.perk:is([data-perk=steady], [data-perk=twin]) { --a: #FFE05C; --b: #FF9F0A; --c: #964600; } /* combo and score */
+.perk:is([data-perk=broom], [data-perk=wind]) { --a: #C99BFF; --b: #7E3BEA; --c: #36108A; } /* rescue */
+.perk::before { content: ""; position: absolute; inset: 7px 7px 7px 116px; border-radius: 22px; background: #FFFAF0; box-shadow: inset 0 -3px 0 #EADFCB; }
+.perk > * { position: relative; }
+.perkIcon { grid-row: 1 / -1; width: 128px; height: 128px; margin: 1px 0 0 -7px; z-index: 1; animation: stick .5s .35s backwards cubic-bezier(.3, 1.7, .5, 1); }
+.perk:nth-child(2) .perkIcon { animation-delay: .46s; } .perk:nth-child(3) .perkIcon { animation-delay: .57s; }
+.perkName { grid-area: 2 / 2; padding-left: 14px; font-size: 23px; font-weight: 900; line-height: 1.2; color: var(--c); }
+.perkText { grid-area: 3 / 2; padding-left: 14px; font-size: 15.500px; font-weight: 600; line-height: 1.26; text-wrap: pretty; }
+.perk > .perkLevel { position: absolute; right: 14px; top: -11px; height: 28px; padding: 0 12px; border-radius: 14px; background: linear-gradient(#FFF08A, #FFB800); box-shadow: 0 3px 0 #A85F00, inset 0 2px 0 rgb(255 255 255 / .7); color: #5A2A00; font-size: 15px; font-weight: 900; line-height: 27px; }
+.perkLevel:empty { display: none; }
+.perk:active { translate: 0 5px; box-shadow: 0 3px 0 var(--c), 0 8px 12px rgb(10 4 40 / .4), inset 0 3px 0 rgb(255 255 255 / .6); }
+.perk.picked { z-index: 1; animation: picked .45s both cubic-bezier(.3, 1.6, .5, 1); }
+.perk.picked::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #FFFFFF; animation: flash .45s both; }
+.perk.passed { opacity: 0; translate: 0 50px; scale: .86; transition: opacity .25s, translate .35s ease-in, scale .35s; animation: none; }
+@keyframes picked { from { scale: 1; } 45% { scale: 1.09; rotate: -1.500deg; } to { scale: 1.05; box-shadow: 0 8px 0 var(--c), 0 0 0 6px #FFFFFF, 0 0 50px 22px rgb(255 230 120 / .85); } }
+@keyframes flash { from { opacity: .9; } to { opacity: 0; } }
+
+#dialog {
+  margin: auto; width: min(334px, calc(100vw - 40px)); max-height: none; padding: 30px 22px 22px; text-align: center; overflow: visible;
+  border: 0; border-radius: 34px; background: linear-gradient(color-mix(in srgb, var(--deep) 72%, #8FB8FF), var(--deep)); color: var(--white);
+  box-shadow: 0 0 0 4px rgb(255 255 255 / .9), 0 12px 0 4px rgb(10 4 40 / .45), 0 30px 60px rgb(0 10 32 / .5);
+}
+#dialog[open] { animation: dialog .32s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes dialog { from { opacity: 0; scale: .8; } }
+#dialog::backdrop { background: rgb(8 4 32 / .62); }
+#dialog h1 { font-size: 28px; font-weight: 900; line-height: 1.2; }
+#dbuddy { position: absolute; left: 50%; bottom: 100%; width: 108px; height: 108px; margin: 0 -54px -19px; pointer-events: none; }
+#dbig { margin-top: 8px; font-size: 40px; font-weight: 900; color: #FFE45C; line-height: 1.2; }
+#dtext { margin: 8px 0 22px; font-weight: 600; }
+#dialog button { display: block; width: 100%; min-height: 60px; font-size: 22px; font-weight: 900; }
+#dialog #no { margin-top: 14px; min-height: 44px; font-size: 17px; }
+
+/* Short screens (iPhone SE, Safari with its bars): score and combo share a line, the board gets the space */
+@media (max-height: 760px) {
+  :root { --rest: 318px; }
+  #scoreBox { height: 54px; display: flex; justify-content: space-between; align-items: center; }
+  #scoreBox::before { left: 60px; top: 26px; }
+  #score { font-size: 46px; line-height: 52px; -webkit-text-stroke-width: 8px; }
+  #combo { margin: 0; order: 3; padding: 0 10px 1px; gap: 6px; } #pips { gap: 3px; } #pips i { width: 8px; height: 8px; }
+  #bestBox { margin: 0; } #scoreBox:has(#combo.on) #bestBox { display: none; } #combo:not(.on) { position: absolute; right: 0; } /* the combo takes the place of the best score */
+  #worldBar { height: 38px; margin-bottom: 11px; gap: 3px 8px; }
+  #tools { margin: 14px 0 9px; } #meter { height: 36px; } #shiftMark { width: 30px; height: 30px; }
+  #pbuddy { width: 88px; height: 88px; margin-bottom: -13px; } #perks h1 { font-size: 34px; } #psub { font-size: 16px; }
+  #offers { margin-top: 16px; gap: 17px; }
+  .perk { height: 116px; grid-template-columns: 104px 1fr; } .perk::before { left: 103px; }
+  .perkIcon { width: 112px; height: 112px; margin-left: -5px; } .perkName { font-size: 21px; } .perkText { font-size: 15px; }
+  #play { height: 70px; } #facts { margin-top: 20px; }
+  #dialog { padding-top: 24px; }
+}
+@media (max-width: 380px) { #worldBar { padding-left: 11px; font-size: 13px; } }
+/* Reduced motion */
+.calm :is(#home, #perks, #dialog, #combo, .own, .perk, .perkIcon, #homeArt, #play, #reroll, #shiftMark svg, h1),
+.calm :is(#perks, .perk)::before, .calm.ready #board::after, .calm #perks[open], .calm #dialog[open] { animation: none; }
+.calm .perk.picked { box-shadow: 0 8px 0 var(--c), 0 0 0 6px #FFFFFF; }
+.calm .perk.passed { translate: none; scale: none; }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<canvas id="nextScene" aria-hidden="true"></canvas>
+<div id="motes" aria-hidden="true"></div>
+<canvas id="cv" aria-hidden="true"></canvas>
+<main>
+  <header>
+    <div id="owned" role="group" aria-label="Kỹ năng của bạn"></div>
+    <button id="sound" class="icon" aria-label="Âm thanh" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button id="restart" class="icon" aria-label="Ván mới">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 3.5v4.2h-4.2"/></svg>
+    </button>
+  </header>
+  <div id="scoreBox">
+    <output id="score" aria-label="Điểm">0</output>
+    <div id="bestBox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3a5 5 0 0 1-4.6 5A5 5 0 0 1 13 15.9V18h3a1 1 0 0 1 1 1v2H7v-2a1 1 0 0 1 1-1h3v-2.1A5 5 0 0 1 7.6 13 5 5 0 0 1 3 8V5h4zm0 4H5v1a3 3 0 0 0 2 2.8zm10 0v3.8A3 3 0 0 0 19 8V7z"/></svg>
+      <span><span class="sr">Kỷ lục </span><span id="best">0</span></span>
+    </div>
+    <div id="combo"><span id="comboText"></span><span id="pips" role="img" aria-label="Số lượt còn lại để giữ combo"></span></div>
+  </div>
+  <div id="worldBar"><span id="worldName"></span><span id="worldNext"></span><span id="worldTrack"><span id="worldFill" style="display:block"></span></span></div>
+  <div id="board" tabindex="0" role="application"
+    aria-label="Bảng 8 nhân 8. Bấm 1, 2 hoặc 3 để chọn khối, phím mũi tên để di chuyển, Enter để đặt. Shift cộng phím mũi tên để dồn bảng."></div>
+  <div id="tools">
+    <div id="meter">
+      <div id="track"><div id="fill"></div></div>
+      <span id="shiftMark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.500 5l7 7-7 7M12.500 5l7 7-7 7"/></svg></span>
+      <p id="status" aria-live="polite"></p>
+    </div>
+    <button id="reroll" aria-label="Đổi khối" hidden>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="24" height="24" rx="7" fill="#FFFFFF" stroke="#0B3A98" stroke-width="2.500" transform="rotate(-10 16 16)"/><g fill="#0B3A98" transform="rotate(-10 16 16)"><circle cx="10.500" cy="10.500" r="2.400"/><circle cx="21.500" cy="10.500" r="2.400"/><circle cx="16" cy="16" r="2.400"/><circle cx="10.500" cy="21.500" r="2.400"/><circle cx="21.500" cy="21.500" r="2.400"/></g></svg>
+    </button>
+  </div>
+  <div id="hand"></div>
+</main>
+<svg id="hint" hidden viewBox="0 0 48 48" aria-hidden="true"><path d="M17 4.500a4.500 4.500 0 0 1 9 0V20l11.500 2.300A6 6 0 0 1 42 28.200V33c0 7-5 12-12 12h-4c-4 0-7-1.500-9.300-4.500L6.600 28.300a4 4 0 0 1 6-5.200L17 27z" fill="#FFFFFF" stroke="#1B1238" stroke-width="2.500" stroke-linejoin="round"/></svg>
+<div id="banner" role="status"><h2 id="bannerTitle"></h2><p id="bannerSub"></p><p id="bannerTip"></p></div>
+<dialog id="perks" aria-labelledby="ptitle">
+  <div id="draft">
+    <div id="pickHead"><canvas id="pbuddy" width="312" height="312" aria-hidden="true"></canvas><h1 id="ptitle">Chọn kỹ năng</h1><p id="psub"></p></div>
+    <div id="offers"></div>
+  </div>
+</dialog>
+<div id="home" hidden>
+  <canvas id="homeArt" aria-label="BlockBlock" role="img"></canvas>
+  <button id="play" class="big">Chơi</button>
+  <div id="facts"><p>Kỷ lục <span id="homeBest">0</span></p><p id="homeFound"></p></div>
+</div>
+<dialog id="dialog" aria-labelledby="dtitle">
+  <canvas id="dbuddy" width="324" height="324" aria-hidden="true"></canvas>
+  <h1 id="dtitle"></h1>
+  <p id="dbig"></p>
+  <p id="dtext"></p>
+  <div id="album"><p id="found"></p><div id="stamps"></div></div>
+  <button id="yes" class="big"></button>
+  <button id="no">Chơi tiếp</button>
+</dialog>
+<script src="logic.js"></script>
+<script src="worlds.js"></script>
+<script src="worlds/asmr.js"></script>
+<script src="worlds/viet.js"></script>
+<script src="worlds/food.js"></script>
+<script src="worlds/nature.js"></script>
+<script src="worlds/cosmos.js"></script>
+<script src="art.js"></script>
+<script src="game.js"></script>
+<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# Only the game itself is public
+.claude/
+.playwright-mcp/
+design/
+*.test.js
+*.md
