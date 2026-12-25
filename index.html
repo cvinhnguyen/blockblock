@@ -196,7 +196,7 @@ header { width: var(--w); height: 44px; display: flex; align-items: center; gap:
 #stamps > * { width: 100%; aspect-ratio: 1; border-radius: 11px; display: grid; place-items: center; background: rgb(255 255 255 / .1); color: rgb(255 255 255 / .55); font-size: 20px; font-weight: 800; }
 
 /* Start screen: the logo, a pile of the worlds found so far standing on the Play button */
-body:has(#home:not([hidden])) :is(main, #cv) { visibility: hidden; }
+body:has(#home:not([hidden])) :is(main, #cv, #hint) { visibility: hidden; }
 #home { position: fixed; inset: 0; z-index: 7; padding: var(--top) 0 calc(var(--bottom) + 6px); display: flex; flex-direction: column; align-items: center; text-align: center; background: linear-gradient(transparent 55%, color-mix(in srgb, var(--deep) 80%, transparent) 92%); }
 #homeArt { flex: 1; min-height: 0; height: 0; width: min(100vw, 460px); animation: homeIn .6s cubic-bezier(.3, 1.4, .5, 1); }
 @keyframes homeIn { from { scale: .86; opacity: 0; } }
@@ -300,6 +300,9 @@ body:has(#home:not([hidden])) :is(main, #cv) { visibility: hidden; }
 <main>
   <header>
     <div id="owned" role="group" aria-label="Kỹ năng của bạn"></div>
+    <button id="toHome" class="icon" aria-label="Màn hình chính">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2L12 4.500l8 6.700M6.200 10v9.500h11.600V10M10.200 19.500v-5h3.600v5"/></svg>
+    </button>
     <button id="sound" class="icon" aria-label="Âm thanh" aria-pressed="true">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
     </button>

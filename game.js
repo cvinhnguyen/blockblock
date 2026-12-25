@@ -4,8 +4,9 @@ const $ = id => document.getElementById(id);
 const boardEl = $('board'), handEl = $('hand'), cv = $('cv'), ctx = cv.getContext('2d');
 
 // Feel knobs
-const LIFT = 2.1;       // cells a dragged piece floats above a finger
-const GAIN = 1.5;       // on touch the piece moves this much faster than the finger, so thumbs stay low
+const FLOAT = 0.9;      // cells between a finger and the lowest edge of the piece it drags
+const GAIN = 1.3;       // on touch the piece climbs this much faster than the finger, so thumbs stay low. Sideways it stays right above the finger
+const STICK = 0.22;     // cells another spot must be closer before the piece lets go of its spot, so a trembling thumb changes nothing
 const SNUG = 0.8;       // share of a piece's outline that must touch something to earn praise
 const SNAP = 0.95;      // cells a piece may be from a legal spot and still snap to it
 const HAND_SCALE = 0.52;
@@ -335,7 +336,7 @@ function groupAt(t, grp) {
     const since = t - v.t0 - v.dur;
     if (v.land && since > 0 && since < 260) {
       const wob = Math.exp(-since / 80) * Math.cos(since / 32) * v.land;
-      const side = v.fc !== v.c;
+      const side = Math.abs(v.fc - v.c) > Math.abs(v.fr - v.r);
       kx = 1 + (side ? -wob : wob);
       ky = 1 + (side ? wob : -wob);
     }
@@ -423,7 +424,11 @@ function drawHandPieces(t, ease) {
     const p = slotPiece(g, i), v = hand[i];
     if (!p || !v || t < v.delay) continue;
     const held = drag?.i === i;
-    if (!held) { v.x += (v.tx - v.x) * ease(60); v.y += (v.ty - v.y) * ease(60); }
+    if (held) { // glides out of its slot, then stays exactly with the finger
+      drag.up = drag.up > 0.99 ? 1 : drag.up + (1 - drag.up) * ease(32);
+      v.x = drag.from[0] + (drag.x - drag.from[0]) * drag.up;
+      v.y = drag.from[1] + (drag.y - drag.from[1]) * drag.up;
+    } else { v.x += (v.tx - v.x) * ease(60); v.y += (v.ty - v.y) * ease(60); }
     v.k += ((held ? 1 : v.tk) - v.k) * ease(held ? 35 : 70);
     const cells = marked(p), world = lookAt(t, v.x, v.y);
     if (held) stamp(lifted(cells, p.color, world), v.x, v.y, v.k);
@@ -809,7 +814,7 @@ function drawHud(text) {
   const toGo = worldGoal(g.world) - g.worldLines;
   $('worldFill').style.width = `${(g.worldLines / worldGoal(g.world)) * 100}%`;
   $('worldName').textContent = WORLDS[look].name;
-  $('worldNext').textContent = `Còn ${toGo} hàng tới thế giới mới`;
+  $('worldNext').textContent = `Còn ${toGo} hàng`;
   document.body.classList.toggle('ready', full);
   $('status').textContent = text || (hint ? 'Kéo khối vào chỗ trống'
     : stuck && canShift(g) ? 'Hết chỗ đặt. Vuốt bảng để dồn khối'
@@ -971,13 +976,13 @@ async function rescue() {
 
 // ---------- Moves ----------
 
-function drop(i, at) {
+function drop(i, at, from = at) { // from: where the piece was let go, in cells
   const piece = slotPiece(g, i), charge = g.charge, res = place(g, i, ...at);
   if (!res) return;
   const step = res.steps[0], [h, w] = size(piece.cells), mid = [at[0] + h / 2, at[1] + w / 2], t = performance.now();
   for (const [r, c] of piece.cells) {
     const y = r + at[0], x = c + at[1];
-    views.set(step.board[y * N + x], { fr: y, fc: x, r: y, c: x, t0: t, dur: 1, land: 0.09 });
+    views.set(step.board[y * N + x], { fr: y + from[0] - at[0], fc: x + from[1] - at[1], r: y, c: x, t0: t, dur: from === at ? 1 : 70, land: 0.09 });
   }
   labelSlots();
   preview = null;
@@ -1083,7 +1088,7 @@ function startDrag(e, i) {
   if (busy || drag || swipe || !e.isPrimary || e.button || !slotPiece(g, i)) return;
   dropCursor();
   hideHint();
-  drag = { i, id: e.pointerId, piece: slotPiece(g, i), touch: e.pointerType !== 'mouse', at: null };
+  drag = { i, id: e.pointerId, piece: slotPiece(g, i), touch: e.pointerType !== 'mouse', at: null, y0: e.clientY, from: [hand[i].x, hand[i].y], up: 0 };
   hand[i].delay = 0;
   sound.lift();
   moveDrag(e);
@@ -1091,15 +1096,15 @@ function startDrag(e, i) {
 }
 
 function moveDrag(e) {
-  const v = hand[drag.i], [h, w] = size(drag.piece.cells), gain = drag.touch ? GAIN : 1;
-  v.x = v.tx + (e.clientX * dpr - v.tx) * gain;
-  v.y = v.ty + (e.clientY * dpr - v.ty) * gain - (drag.touch ? LIFT * S : 0);
+  const [h, w] = size(drag.piece.cells);
+  drag.x = e.clientX * dpr;
+  drag.y = drag.touch ? (drag.y0 + (e.clientY - drag.y0) * GAIN) * dpr - (FLOAT + h / 2) * S : e.clientY * dpr;
   drag.stash = drag.i !== POCKET && canStash(g, drag.i) && inside(handEl.children[POCKET], e);
   handEl.children[POCKET]?.classList.toggle('over', drag.stash);
-  const fr = (v.y - OY) / S - h / 2, fc = (v.x - OX) / S - w / 2;
+  const fr = (drag.y - OY) / S - h / 2, fc = (drag.x - OX) / S - w / 2;
   let at = null, near = SNAP;
   for (const p of positions(g.board, drag.piece.cells)) {
-    const far = Math.hypot(p[0] - fr, p[1] - fc);
+    const far = Math.hypot(p[0] - fr, p[1] - fc) - (String(p) === String(drag.at) ? STICK : 0);
     if (far < near) { near = far; at = p; }
   }
   if (drag.stash) at = null;
@@ -1123,12 +1128,12 @@ function putInPocket(i) {
 }
 
 function endDrag(ok) {
-  const { i, at, stash: toPocket } = drag;
+  const { i, at, stash: toPocket, piece } = drag, v = hand[i], [h, w] = size(piece.cells);
   drag = null;
   handEl.children[POCKET]?.classList.remove('over');
   setPreview();
   if (ok && toPocket) return putInPocket(i);
-  if (ok && at) return drop(i, at);
+  if (ok && at) return drop(i, at, [(v.y - OY) / S - h / 2, (v.x - OX) / S - w / 2]);
   sound.back();
 }
 
@@ -1219,15 +1224,16 @@ function ask(title, big, text, yes, canCancel, mood) {
   $('dbig').hidden = !big;
   $('dtext').textContent = text;
   $('yes').textContent = yes;
-  $('no').hidden = !canCancel;
+  $('no').textContent = canCancel ? 'Chơi tiếp' : 'Màn hình chính';
   $('album').hidden = canCancel;
   if (!canCancel) drawAlbum();
   if (!$('dialog').open) $('dialog').showModal();
 }
 $('restart').onclick = () => { if (!busy) ask('Chơi ván mới?', '', 'Ván đang chơi sẽ mất. Kỷ lục vẫn được giữ.', 'Ván mới', true); };
 $('yes').onclick = () => { unlock(); $('dialog').close(); start(); };
-$('no').onclick = () => $('dialog').close();
-$('dialog').addEventListener('cancel', e => { if ($('no').hidden) e.preventDefault(); });
+$('no').onclick = () => { $('dialog').close(); if (over) { start(); showHome(); } };
+$('dialog').addEventListener('cancel', e => { if (over) e.preventDefault(); });
+$('toHome').onclick = () => { if (!busy && !drag) showHome(); }; // the run waits
 
 function drawSound() {
   $('sound').setAttribute('aria-pressed', String(!muted));
@@ -1267,7 +1273,8 @@ function showHint() {
   const slot = handEl.children[1].getBoundingClientRect(), b = boardEl.getBoundingClientRect();
   hint.style.left = `${slot.x + slot.width / 2}px`;
   hint.style.top = `${slot.y + slot.height / 2}px`;
-  hint.style.setProperty('--dy', `${b.y + b.height * 0.56 - slot.y - slot.height / 2}px`);
+  const up = b.y + b.height * 0.5625 - slot.y - slot.height / 2; // way of the piece; a finger stays below it, see moveDrag
+  hint.style.setProperty('--dy', `${matchMedia('(pointer: coarse)').matches ? (up + (FLOAT + 1.5) * b.height / N) / GAIN : up}px`);
 }
 function hideHint() {
   if (!hint) return;
@@ -1282,12 +1289,13 @@ function showHome() {
   $('home').hidden = false;
   $('homeBest').textContent = num(best);
   $('homeFound').textContent = foundText();
+  $('play').textContent = g.score ? 'Chơi tiếp' : 'Chơi';
   const art = $('homeArt'), b = art.getBoundingClientRect(), k = Math.min(3, devicePixelRatio || 1);
   art.width = b.width * k;
   art.height = b.height * k;
   drawLogo(art.getContext('2d'), art.width, art.height, seen);
 }
-$('play').onclick = () => { unlock(); $('home').hidden = true; sound.perk(); newHand(); wake(); }; // a fresh game is already waiting
+$('play').onclick = () => { unlock(); $('home').hidden = true; sound.perk(); newHand(); wake(); }; // the game is already waiting
 
 function start() {
   const first = !load('played') && !flags.has('tour') && !flags.has('world');
@@ -1325,6 +1333,6 @@ $('motes').replaceChildren(...Array.from({ length: 16 }, (_, i) => {
 }));
 drawSound();
 start();
-if (!hint && !flags.has('world') && !flags.has('tour')) showHome();
+if (!flags.has('world') && !flags.has('tour')) showHome();
 layout();
 addEventListener('resize', layout);
